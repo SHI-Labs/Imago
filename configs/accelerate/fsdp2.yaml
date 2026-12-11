@@ -1,0 +1,29 @@
+# `accelerate launch` config for FSDP2: parameters, gradients and optimizer state are sharded
+# across the GPUs. Used by Imago-4B, Imago-6B and Imago-8B (`config_file` of their training
+# configs).
+# `imago-train` passes the process count, the node count and the port on the command line, so the
+# values of `num_processes`, `num_machines` and `machine_rank` below are placeholders.
+compute_environment: LOCAL_MACHINE
+distributed_type: FSDP
+downcast_bf16: 'no'  # keep the float32 master weights
+fsdp_config:
+  fsdp_version: 2
+  fsdp_auto_wrap_policy: TRANSFORMER_BASED_WRAP
+  fsdp_forward_prefetch: false
+  fsdp_offload_params: false
+  fsdp_reshard_after_forward: true  # full sharding
+  fsdp_state_dict_type: FULL_STATE_DICT
+  fsdp_cpu_ram_efficient_loading: false  # every process loads the frozen modules itself
+  fsdp_activation_checkpointing: true
+  fsdp_sync_module_states: true
+machine_rank: 0
+main_training_function: main
+mixed_precision: bf16
+num_machines: 1
+num_processes: 8
+rdzv_backend: static
+same_network: true
+tpu_env: []
+tpu_use_cluster: false
+tpu_use_sudo: false
+use_cpu: false

@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+# Training artifacts
+saves/
+outputs/
+data/
+cache/
+wandb/
+*.safetensors
+*.ckpt
+*.pt
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

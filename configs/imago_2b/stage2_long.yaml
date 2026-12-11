@@ -1,0 +1,102 @@
+# Imago-2B, stage 2 of 2: the stage-1 model is trained for 500 epochs on the long prompts
+# (Imago-Long), with a fresh optimizer and a fresh EMA.
+#
+# Launch from the repository root; every visible GPU is used:
+#
+#     imago-train configs/imago_2b/stage2_long.yaml
+#
+# Prerequisites: data/imago/long.txt (`python scripts/prepare_data.py`) and a running ProbScore
+# server (`bash scripts/serve_probscore.sh`, see `rewards` below). Restarting the command
+# continues an interrupted run from its newest checkpoint.
+# Needs the last checkpoint of stage 1 (configs/imago_2b/stage1_short.yaml), see
+# `model.resume_path`. The last checkpoint of this run is the final model.
+
+# Launcher. DDP: every GPU holds a full copy of the model.
+config_file: configs/accelerate/ddp.yaml
+ddp_timeout: 7200                   # seconds before a stalled process group gives up
+
+model:
+  model_type: sana
+  model_name_or_path: Efficient-Large-Model/SANA1.5_1.6B_1024px_diffusers
+  master_weight_dtype: float32      # full-precision master weights; forwards run in bf16
+  # Initial weights of this stage, which are also the reference of the velocity norm
+  # regularization: the last checkpoint of stage 1.
+  resume_path: saves/imago-2b-stage1-short/checkpoints/checkpoint-500
+  auto_resume: true                 # a restarted run continues from its newest checkpoint
+
+data:
+  dataset_dir: data/imago
+  train_split: long                 # the prompts are read from data/imago/long.txt
+  cache_dir: cache                  # the text-encoder outputs of the prompts are cached here
+  force_reprocess: false            # reuse a matching cache
+  preprocessing_batch_size: 8
+  dataloader_num_workers: 4
+
+# Rollout sampler: SDE-DPM-Solver++.
+scheduler:
+  noise_level: 1.0                  # scale (eta) of the noise injected at the stochastic steps
+  sde_steps: null                   # stochastic steps; null = every step but the last
+  num_sde_steps: null               # how many of them are used per rollout; null = all
+
+train:
+  # --- Rollouts: `prompts_per_epoch` prompts x `group_size` images per epoch ---
+  resolution: 512                   # size of the scored images; SANA samples in its 1024-px
+                                    # bucket and the decoded images are resized to this size
+  num_inference_steps: 8            # rollout steps, without classifier-free guidance
+  max_sequence_length: 300          # prompt length in tokens
+  prompts_per_epoch: 48             # prompts per update, summed over all GPUs
+  group_size: 12                    # images per prompt
+  # Tree sampling: the images of a prompt share one denoising prefix and branch at a step that
+  # is drawn among the rollout steps with noise level t in [t_lo, t_hi] (1 = pure noise).
+  branch_range: [0.5, 1.0]
+  # DAVE: at the rollout steps `dave_steps`, the token-mean of the image features of the blocks
+  # `dave_blocks` is scaled by the matching entry of `dave_scale` (1 = unchanged, 0 = removed).
+  dave_blocks: [16]                 # transformer block whose output DAVE rescales
+  dave_steps: [0, 1, 2, 3, 4]
+  dave_scale: [0.0, 0.1, 0.3, 0.5, 0.7]
+  latent_storage_dtype: fp16        # precision of the stored rollout latents
+  offload_samples_to_cpu: true      # keep rollouts on the CPU until they are trained on
+
+  # --- Objective ---
+  adv_clip_range: [-5, 5]           # clipping of the group-normalized advantages
+  norm_reg_beta: 0.05               # weight of the velocity norm regularization
+
+  # --- Optimisation: one epoch = the rollouts above and one optimizer step ---
+  max_epochs: 500
+  learning_rate: 1.0e-5
+  adam_betas: [0.9, 0.999]
+  adam_weight_decay: 1.0e-4
+  adam_epsilon: 1.0e-8
+  max_grad_norm: 1.0                # gradient clipping
+  per_device_batch_size: 4          # images per micro-batch on each GPU
+  gradient_accumulation_steps: auto  # all micro-batches of an epoch form one optimizer step
+  enable_gradient_checkpointing: false
+  seed: 42
+
+  # --- EMA of the trained weights: the policy that generates the rollouts ---
+  ema_decay: 0.5                    # decay(epoch) = min(epoch * ramp_rate, ema_decay)
+  ramp_rate: 0.001
+  ema_update_interval: 1            # epochs between EMA updates
+  ema_device: cuda
+  ref_param_device: cuda            # holds the frozen stage-initial weights (norm reference)
+
+  sample_log_freq: 10               # log sample images every N epochs
+
+# Reward: ProbScore, read from a Qwen3.5-9B served by vLLM (scripts/serve_probscore.sh).
+rewards:
+  - name: probscore                 # logged as train/reward_probscore_*
+    reward_model: probscore
+    weight: 1.0
+    server_url: http://localhost:8080/v1
+    model_name: Qwen/Qwen3.5-9B
+    batch_size: 512                 # images scored per call
+    max_concurrent_requests: 512
+    jpeg_quality: 85                # JPEG quality of the uploaded images
+    max_wait_s: 1800                # stop training when the server has failed for this long
+
+log:
+  run_name: imago-2b-stage2-long    # checkpoints: saves/<run_name>/checkpoints/checkpoint-<epoch>
+  save_dir: saves
+  save_freq: 25                     # epochs between checkpoints
+  logging_backend: wandb            # or "none"; metrics are printed to the console either way
+  project: imago

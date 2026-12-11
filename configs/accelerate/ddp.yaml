@@ -1,0 +1,11 @@
+# `accelerate launch` config for DDP: every GPU holds a full copy of the model. Used by Imago-2B
+# (`config_file` of its training configs).
+# `imago-train` passes the process count, the node count and the port on the command line, so the
+# values of `num_processes`, `num_machines` and `machine_rank` below are placeholders.
+compute_environment: LOCAL_MACHINE
+distributed_type: MULTI_GPU
+downcast_bf16: 'no'  # keep the float32 master weights
+mixed_precision: bf16
+machine_rank: 0
+num_machines: 1
+num_processes: 8

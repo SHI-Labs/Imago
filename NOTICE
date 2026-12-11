@@ -1,0 +1,11 @@
+Unlocking Compositional Visual Generation via Reinforcement Learning
+Copyright 2026 The Imago Authors
+
+This product includes software developed by the Flow-Factory project
+(https://github.com/X-GenGroup/Flow-Factory), Copyright 2026 Jayce-Ping,
+licensed under the Apache License, Version 2.0. The training framework in
+`src/imago` is derived from Flow-Factory. Files that originate from it keep
+their original copyright headers and have been modified by the Imago authors:
+the code was reduced to the Imago recipe (Tree Sampling, DAVE, the
+DiffusionNFT regression objective with velocity norm regularization and the
+ProbScore reward) and restructured.

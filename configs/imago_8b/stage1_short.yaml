@@ -1,0 +1,96 @@
+# Imago-8B, stage 1 of 2: ERNIE-Image is trained for 800 epochs on the short prompts
+# (Imago-Short).
+#
+# Launch from the repository root; every visible GPU is used:
+#
+#     imago-train configs/imago_8b/stage1_short.yaml
+#
+# Prerequisites: data/imago/short.txt (`python scripts/prepare_data.py`) and a running ProbScore
+# server (`bash scripts/serve_probscore.sh`, see `rewards` below). Restarting the command
+# continues an interrupted run from its newest checkpoint.
+# Stage 2 (configs/imago_8b/stage2_long.yaml) starts from the last checkpoint of this run.
+
+# Launcher. FSDP2: parameters, gradients and optimizer state are sharded across the GPUs.
+config_file: configs/accelerate/fsdp2.yaml
+ddp_timeout: 7200                   # seconds before a stalled process group gives up
+
+model:
+  model_type: ernie-image
+  model_name_or_path: baidu/ERNIE-Image
+  master_weight_dtype: float32      # full-precision master weights; forwards run in bf16
+  auto_resume: true                 # a restarted run continues from its newest checkpoint
+
+data:
+  dataset_dir: data/imago
+  train_split: short                # the prompts are read from data/imago/short.txt
+  cache_dir: cache                  # the text-encoder outputs of the prompts are cached here
+  force_reprocess: false            # reuse a matching cache
+  preprocessing_batch_size: 16
+  dataloader_num_workers: 4
+
+# Rollout sampler: SDE-DPM-Solver++.
+scheduler:
+  noise_level: 1.0                  # scale (eta) of the noise injected at the stochastic steps
+  sde_steps: null                   # stochastic steps; null = every step but the last
+  num_sde_steps: null               # how many of them are used per rollout; null = all
+
+train:
+  # --- Rollouts: `prompts_per_epoch` prompts x `group_size` images per epoch ---
+  resolution: 512                   # image size in pixels
+  num_inference_steps: 12           # rollout steps, without classifier-free guidance
+  prompts_per_epoch: 64             # prompts per update, summed over all GPUs
+  group_size: 12                    # images per prompt
+  # Tree sampling: the images of a prompt share one denoising prefix and branch at a step that
+  # is drawn among the rollout steps with noise level t in [t_lo, t_hi] (1 = pure noise).
+  branch_range: [0.5, 1.0]
+  # DAVE: at the rollout steps `dave_steps`, the token-mean of the image features of the blocks
+  # `dave_blocks` is scaled by the matching entry of `dave_scale` (1 = unchanged, 0 = removed).
+  dave_blocks: [20]                 # transformer layer whose image features DAVE rescales
+  dave_steps: [0, 1, 2]
+  dave_scale: [0.1, 0.6, 0.8]
+  latent_storage_dtype: fp16        # precision of the stored rollout latents
+  offload_samples_to_cpu: true      # keep rollouts on the CPU until they are trained on
+
+  # --- Objective ---
+  adv_clip_range: [-5, 5]           # clipping of the group-normalized advantages
+  norm_reg_beta: 0.3                # weight of the velocity norm regularization
+
+  # --- Optimisation: one epoch = the rollouts above and one optimizer step ---
+  max_epochs: 800
+  learning_rate: 8.0e-6
+  adam_betas: [0.9, 0.999]
+  adam_weight_decay: 1.0e-4
+  adam_epsilon: 1.0e-8
+  max_grad_norm: 1.0                # gradient clipping
+  per_device_batch_size: 6          # images per micro-batch on each GPU
+  gradient_accumulation_steps: auto  # all micro-batches of an epoch form one optimizer step
+  enable_gradient_checkpointing: true
+  seed: 42
+
+  # --- EMA of the trained weights: the policy that generates the rollouts ---
+  ema_decay: 0.5                    # decay(epoch) = min(epoch * ramp_rate, ema_decay)
+  ramp_rate: 0.001
+  ema_update_interval: 1            # epochs between EMA updates
+  ema_device: cuda
+  ref_param_device: cuda            # holds the frozen stage-initial weights (norm reference)
+
+  sample_log_freq: 10               # log sample images every N epochs
+
+# Reward: ProbScore, read from a Qwen3.5-9B served by vLLM (scripts/serve_probscore.sh).
+rewards:
+  - name: probscore                 # logged as train/reward_probscore_*
+    reward_model: probscore
+    weight: 1.0
+    server_url: http://localhost:8080/v1
+    model_name: Qwen/Qwen3.5-9B
+    batch_size: 512                 # images scored per call
+    max_concurrent_requests: 512
+    jpeg_quality: 85                # JPEG quality of the uploaded images
+    max_wait_s: 1800                # stop training when the server has failed for this long
+
+log:
+  run_name: imago-8b-stage1-short   # checkpoints: saves/<run_name>/checkpoints/checkpoint-<epoch>
+  save_dir: saves
+  save_freq: 25                     # epochs between checkpoints
+  logging_backend: wandb            # or "none"; metrics are printed to the console either way
+  project: imago

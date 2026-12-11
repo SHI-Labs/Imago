@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "imago"
+version = "1.0.0"
+description = "Imago: an online RL post-training recipe for compositional text-to-image generation"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "The Imago Authors" }]
+keywords = ["text-to-image", "reinforcement learning", "diffusion", "flow matching"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+dependencies = [
+    "torch>=2.6",
+    "diffusers>=0.41.0",
+    "transformers>=4.57.1",
+    "accelerate>=1.14.0",
+    "datasets>=3.3.2",
+    "huggingface-hub>=0.35.3",
+    "safetensors",
+    "sentencepiece",
+    "protobuf",
+    "numpy",
+    "pillow",
+    "pyyaml",
+    "tqdm",
+    "openai>=1.40",
+]
+
+[project.optional-dependencies]
+wandb = ["wandb>=0.19"]
+
+[project.scripts]
+imago-train = "imago.cli:train_cli"
+
+[project.urls]
+Paper = "https://arxiv.org/abs/2612.16496"
+"Project Page" = "https://jialuo-li.github.io/Imago-Web/"
+Repository = "https://github.com/SHI-Labs/Imago"
+Models = "https://huggingface.co/collections/shi-labs/imago"
+Evaluation = "https://github.com/SHI-Labs/ImgEval"
+
+[tool.setuptools.packages.find]
+where = ["src"]

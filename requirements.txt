@@ -1,0 +1,20 @@
+# Tested stack: the versions the released Imago models were trained with (Python 3.10 - 3.12).
+# The default PyTorch wheels target CUDA 13; on an older NVIDIA driver install the PyTorch build that matches
+# your CUDA version first (see https://pytorch.org/get-started/locally/).
+torch==2.14.1
+torchvision==0.29.1
+diffusers==0.41.0
+transformers==5.20.2
+accelerate==1.15.0
+datasets==5.2.0
+huggingface-hub==1.33.0
+tokenizers==0.23.3
+safetensors==0.8.0
+sentencepiece==0.2.3
+protobuf==7.36.2
+numpy==2.2.6
+pillow==12.3.0
+pyyaml==6.0.4
+tqdm==4.70.1
+openai==3.58.0
+wandb==0.31.2
