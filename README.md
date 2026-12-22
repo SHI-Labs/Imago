@@ -187,6 +187,8 @@ The RL objective is [DiffusionNFT](https://arxiv.org/abs/2509.16117); rollout di
 releasing their models and code. The released Imago weights are derivatives of their base models and follow the
 base models' licenses.
 
+This work was supported in part by Google Cloud credits from a Gemini Academic Program Award.
+
 ## License
 
 Code in this repository is released under the [Apache License 2.0](LICENSE).
